@@ -1,26 +1,49 @@
 import { useState } from 'react'
 import type { PredictorScenario } from '../chem/types'
-import { predictorNotes } from '../data/notes'
+import type { StudyPage } from '../data/notes'
 import { NotesGate, NotesPanel } from './NotesPanel'
 
-const choices = ['SN1', 'SN2', 'E1', 'E2'] as const
+const defaultChoices = ['SN1', 'SN2', 'E1', 'E2']
+const defaultFactors: [string, string, string, string] = [
+  '1. Substrate',
+  '2. Nucleophile / base',
+  '3. Leaving group',
+  '4. Solvent',
+]
+const defaultChecklist = [
+  'Substrate class: methyl / 1° / 2° / 3°',
+  'Nucleophile or base strength and bulk',
+  'Leaving-group ability',
+  'Solvent: polar protic vs aprotic, plus heat',
+]
 
 export function PredictorQuiz({
   scenarios,
+  notes,
   notesLocked,
   onReveal,
   onStepThrough,
   onOpenPage,
+  checklistTitle = 'Four-factor checklist',
+  checklistItems = defaultChecklist,
+  checklistNote = 'Strong base → E2. Weak nucleophile + 3° + polar protic → SN1. Heat can tip that same cation to E1. Strong small nucleophile + methyl/1°/2° + polar aprotic → SN2.',
 }: {
   scenarios: PredictorScenario[]
+  notes: StudyPage
   notesLocked: boolean
   onReveal: () => void
   onStepThrough: (stepperId: string) => void
   onOpenPage: (pageId: string) => void
+  checklistTitle?: string
+  checklistItems?: string[]
+  checklistNote?: string
 }) {
   const [index, setIndex] = useState(0)
-  const [picked, setPicked] = useState<(typeof choices)[number] | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
   const scenario = scenarios[index]
+  const choices = scenario.choices ?? defaultChoices
+  const factors = scenario.factorLabels ?? defaultFactors
+  const checklist = scenario.checklist ?? checklistItems
 
   return (
     <div className="space-y-4">
@@ -31,12 +54,12 @@ export function PredictorQuiz({
         </p>
         <h2 className="mt-2 font-display text-2xl font-semibold">{scenario.title}</h2>
         <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-          <Factor label="1. Substrate" value={`${scenario.substrate} · ${scenario.substrateClass}`} />
-          <Factor label="2. Nucleophile / base" value={scenario.nucleophile} />
-          <Factor label="3. Leaving group" value={scenario.leavingGroup} />
-          <Factor label="4. Solvent" value={`${scenario.solvent}${scenario.heat ? ' · heat (Δ)' : ''}`} />
+          <Factor label={factors[0]} value={`${scenario.substrate} · ${scenario.substrateClass}`} />
+          <Factor label={factors[1]} value={scenario.nucleophile} />
+          <Factor label={factors[2]} value={scenario.leavingGroup} />
+          <Factor label={factors[3]} value={`${scenario.solvent}${scenario.heat ? ' · heat (Δ)' : ''}`} />
         </dl>
-        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className={`mt-5 grid gap-2 ${choices.length > 4 ? 'sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
           {choices.map((choice) => (
             <button
               key={choice}
@@ -92,15 +115,14 @@ export function PredictorQuiz({
         </div>
       </section>
       <aside className="rounded-2xl border border-[#2A2E33] bg-[#121417] p-5">
-        <h3 className="font-display text-lg font-semibold">Four-factor checklist</h3>
+        <h3 className="font-display text-lg font-semibold">{scenario.checklistTitle ?? checklistTitle}</h3>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-[#A8A49C]">
-          <li>Substrate class: methyl / 1° / 2° / 3°</li>
-          <li>Nucleophile or base strength and bulk</li>
-          <li>Leaving-group ability</li>
-          <li>Solvent: polar protic vs aprotic, plus heat</li>
+          {checklist.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ol>
         <p className="mt-4 text-sm leading-6 text-[#A8A49C]">
-          Strong base → E2. Weak nucleophile + 3° + polar protic → SN1. Heat can tip that same cation to E1. Strong small nucleophile + methyl/1°/2° + polar aprotic → SN2.
+          {scenario.checklistNote ?? checklistNote}
         </p>
       </aside>
     </div>
@@ -116,7 +138,7 @@ export function PredictorQuiz({
         </button>
       </div>
     ) : (
-      <NotesPanel page={predictorNotes} onOpenPage={onOpenPage} />
+      <NotesPanel page={notes} onOpenPage={onOpenPage} />
     )}
     </div>
   )

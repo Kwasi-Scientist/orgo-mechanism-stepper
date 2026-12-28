@@ -59,4 +59,5 @@ export const RULE_CATEGORIES: RuleCategory[] = [
   'Carbocation Stability & Rearrangements',
   'Octet Rule & Formal Charge',
   'Regioselectivity',
+  'pH Discipline & Proton Transfer',
 ]

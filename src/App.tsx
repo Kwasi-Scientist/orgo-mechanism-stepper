@@ -1,18 +1,29 @@
 import { useEffect, useState } from 'react'
 import { EnergyDiagram } from './chem/EnergyDiagram'
 import { MoleculeCanvas } from './chem/MoleculeCanvas'
-import type { ArrowOption } from './chem/types'
+import type { ArrowOption, CourseId } from './chem/types'
 import { MistakeSummary } from './components/MistakeSummary'
 import { NotesGate, NotesPanel } from './components/NotesPanel'
 import { OctetCallout } from './components/OctetCallout'
 import { PredictorQuiz } from './components/PredictorQuiz'
 import { ReferenceLibrary } from './components/ReferenceLibrary'
 import { Signature } from './components/Signature'
-import { activeEnergy, activeSteps, getMechanism, mechanisms, predictorScenarios } from './data'
-import { mechanismNotes } from './data/notes'
+import {
+  activeEnergy,
+  activeSteps,
+  courseForMechanism,
+  courseForPage,
+  getMechanism,
+  getStudyPage,
+  mechanismsFor,
+  notesFor,
+  predictorFor,
+  predictorNotesFor,
+  referenceGroupsFor,
+  referencePagesFor,
+} from './data'
 import { loadSession, recordAttempt, resetSession, type SessionState } from './lib/session'
-
-type Mode = 'explore' | 'practice' | 'predict' | 'reference'
+import { defaultTarget, formatHash, parseRoute, type AppMode } from './lib/route'
 
 const NAV_LABEL: Record<string, string> = {
   sn2: 'SN2',
@@ -22,12 +33,46 @@ const NAV_LABEL: Record<string, string> = {
   hbr: 'HBr addition',
   br2: 'Br₂ addition',
   hydration: 'Hydration + shift',
+  'diels-alder': 'Diels–Alder',
+  'eas-nitration': 'EAS nitration',
+  'eas-directing': 'Directing effects',
+  grignard: 'Grignard',
+  acetal: 'Acetal',
+  imine: 'Imine',
+  fischer: 'Fischer',
+  'nas-acyl': 'Acyl NAS',
+  aldol: 'Aldol',
+  michael: 'Michael',
+}
+
+const COURSE_COPY: Record<CourseId, { eyebrow: string; blurb: string }> = {
+  orgo1: {
+    eyebrow: 'Organic Chemistry I',
+    blurb: 'Tutor-ready SN1, SN2, E1, E2, electrophilic addition, and deck notes.',
+  },
+  orgo2: {
+    eyebrow: 'Organic Chemistry II',
+    blurb: 'Tutor-ready Diels–Alder, EAS, carbonyls, acyl substitution, enolates, and deck notes.',
+  },
+}
+
+function readRoute() {
+  if (typeof window === 'undefined') return parseRoute('', '')
+  return parseRoute(window.location.hash, window.location.search)
 }
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>('explore')
-  const [referencePageId, setReferencePageId] = useState('overview')
-  const [mechanismId, setMechanismId] = useState('sn2')
+  const initial = readRoute()
+  const [course, setCourse] = useState<CourseId>(initial.course)
+  const [mode, setMode] = useState<AppMode>(initial.mode)
+  const [referencePageId, setReferencePageId] = useState(
+    initial.mode === 'reference' ? (initial.target ?? defaultTarget(initial.course, 'reference')!) : defaultTarget(initial.course, 'reference')!,
+  )
+  const [mechanismId, setMechanismId] = useState(
+    initial.mode === 'explore' || initial.mode === 'practice'
+      ? (initial.target ?? defaultTarget(initial.course, 'explore')!)
+      : defaultTarget(initial.course, 'explore')!,
+  )
   const [variantId, setVariantId] = useState('eto')
   const [stepIndex, setStepIndex] = useState(0)
   const [tutorMode, setTutorMode] = useState(false)
@@ -40,14 +85,39 @@ export default function App() {
     typeof localStorage === 'undefined' ? { attempts: 0, correct: 0, mistakes: [] } : loadSession(),
   )
 
-  const mechanism = getMechanism(mechanismId)
+  const courseMechanisms = mechanismsFor(course)
+  const mechanism = getMechanism(mechanismId, course)
   const steps = activeSteps(mechanism, mechanism.variants ? variantId : undefined)
   const energy = activeEnergy(mechanism, mechanism.variants ? variantId : undefined)
   const step = steps[Math.min(stepIndex, steps.length - 1)]
   const hideTutor = tutorMode && !revealed
   const notesLocked = hideTutor || (mode === 'practice' && practiceResult !== 'right')
+  const notes = notesFor(course)
 
   const previewArrows = mode === 'practice' ? selected?.arrows : step.scene.arrows
+
+  const routeTarget = mode === 'predict' ? undefined : mode === 'reference' ? referencePageId : mechanism.id
+
+  function writeRoute(nextCourse: CourseId, nextMode: AppMode, target?: string) {
+    if (typeof window === 'undefined') return
+    const hash = formatHash({ course: nextCourse, mode: nextMode, target })
+    if (window.location.hash !== hash) window.history.replaceState(null, '', hash)
+  }
+
+  function applyCourse(next: CourseId) {
+    const nextMech = defaultTarget(next, 'explore')!
+    const nextPage = defaultTarget(next, 'reference')!
+    setCourse(next)
+    setMechanismId(nextMech)
+    setReferencePageId(nextPage)
+    setVariantId(next === 'orgo2' ? 'anisole' : 'eto')
+    setStepIndex(0)
+    setSelected(null)
+    setPracticeResult('idle')
+    setRevealed(false)
+    setHint(false)
+    writeRoute(next, mode, mode === 'predict' ? undefined : mode === 'reference' ? nextPage : nextMech)
+  }
 
   function goTo(next: number) {
     const clamped = Math.max(0, Math.min(steps.length - 1, next))
@@ -59,20 +129,52 @@ export default function App() {
   }
 
   function chooseMechanism(id: string) {
-    setMechanismId(id)
+    const nextCourse = courseForMechanism(id)
+    const next = getMechanism(id, nextCourse)
+    setCourse(nextCourse)
+    setMechanismId(next.id)
     setStepIndex(0)
     setSelected(null)
     setPracticeResult('idle')
     setRevealed(false)
     setHint(false)
-    if (id === 'e2') setVariantId('eto')
+    if (next.id === 'e2') setVariantId('eto')
+    if (next.variants?.[0]) setVariantId(next.variants[0].id)
+    writeRoute(nextCourse, mode === 'practice' ? 'practice' : 'explore', next.id)
   }
 
-  function openReference(pageId: string) {
+  function openReference(pageId: string, courseId?: CourseId) {
+    const nextCourse = courseId ?? courseForPage(pageId)
+    setCourse(nextCourse)
     setReferencePageId(pageId)
     setMode('reference')
     setRevealed(false)
+    writeRoute(nextCourse, 'reference', pageId)
   }
+
+  useEffect(() => {
+    writeRoute(course, mode, routeTarget)
+  }, [course, mode, routeTarget])
+
+  useEffect(() => {
+    function onHash() {
+      const next = readRoute()
+      setCourse(next.course)
+      setMode(next.mode)
+      if (next.mode === 'reference') {
+        setReferencePageId(next.target ?? defaultTarget(next.course, 'reference')!)
+      } else if (next.mode !== 'predict') {
+        const id = next.target ?? defaultTarget(next.course, 'explore')!
+        const found = getMechanism(id, next.course)
+        setMechanismId(found.id)
+        if (found.variants?.[0]) setVariantId(found.variants[0].id)
+      }
+      setStepIndex(0)
+      setRevealed(false)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -116,18 +218,35 @@ export default function App() {
       <header className="shrink-0 border-b border-[#2A2E33] px-4 py-4 sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-[#34D399]">Organic Chemistry I</p>
+            <p className="text-xs uppercase tracking-[0.2em] text-[#34D399]">{COURSE_COPY[course].eyebrow}</p>
             <h1 className="font-display text-2xl font-bold sm:text-3xl">Mechanism Stepper</h1>
-            <p className="mt-1 text-sm text-[#A8A49C]">Tutor-ready SN1, SN2, E1, E2, electrophilic addition, and deck notes.</p>
+            <p className="mt-1 text-sm text-[#A8A49C]">{COURSE_COPY[course].blurb}</p>
+            <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Course switcher">
+              {(['orgo1', 'orgo2'] as CourseId[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  role="tab"
+                  aria-selected={course === item}
+                  onClick={() => applyCourse(item)}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold ${
+                    course === item ? 'bg-[#60A5FA] text-[#0C0D0E]' : 'border border-[#2A2E33] text-[#F2F0EC]'
+                  }`}
+                >
+                  {item === 'orgo1' ? 'Orgo I' : 'Orgo II'}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(['explore', 'practice', 'predict', 'reference'] as Mode[]).map((item) => (
+            {(['explore', 'practice', 'predict', 'reference'] as AppMode[]).map((item) => (
               <button
                 key={item}
                 type="button"
                 onClick={() => {
                   setMode(item)
                   setRevealed(false)
+                  writeRoute(course, item, item === 'predict' ? undefined : item === 'reference' ? referencePageId : mechanism.id)
                 }}
                 className={`rounded-full px-4 py-2 text-sm font-semibold ${
                   mode === item ? 'bg-[#34D399] text-[#0C0D0E]' : 'border border-[#2A2E33] text-[#F2F0EC]'
@@ -161,7 +280,7 @@ export default function App() {
       <main className="mx-auto min-h-0 w-full max-w-7xl flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         {mode !== 'predict' && mode !== 'reference' ? (
           <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-            {mechanisms.map((item) => (
+            {courseMechanisms.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -178,7 +297,25 @@ export default function App() {
 
         {mode === 'predict' ? (
           <PredictorQuiz
-            scenarios={predictorScenarios}
+            key={course}
+            scenarios={predictorFor(course)}
+            notes={predictorNotesFor(course)}
+            checklistTitle={course === 'orgo2' ? 'Orgo II checklist' : 'Four-factor checklist'}
+            checklistItems={
+              course === 'orgo2'
+                ? [
+                    'Identify the electrophile or nucleophile that is actually present.',
+                    'Check directing effects, hard vs soft addition, or acyl reactivity.',
+                    'Decide 1,2 vs 1,4, kinetic vs thermodynamic, or aldol vs Claisen.',
+                    'Keep acid-catalyzed and base-catalyzed mechanisms in the correct pH.',
+                  ]
+                : undefined
+            }
+            checklistNote={
+              course === 'orgo2'
+                ? 'Donors direct ortho/para. Withdrawers and anilinium direct meta. Soft nucleophiles do 1,4-addition. Acid mechanisms never use HO⁻; base mechanisms never use H₃O⁺.'
+                : undefined
+            }
             notesLocked={hideTutor}
             onReveal={() => setRevealed(true)}
             onStepThrough={(id) => {
@@ -189,14 +326,18 @@ export default function App() {
           />
         ) : mode === 'reference' ? (
           <ReferenceLibrary
-            key={referencePageId}
+            key={`${course}-${referencePageId}`}
             initialPageId={referencePageId}
+            pages={referencePagesFor(course)}
+            groups={referenceGroupsFor(course)}
             locked={hideTutor}
             onReveal={() => setRevealed(true)}
             onOpenMechanism={(id) => {
               chooseMechanism(id)
               setMode('explore')
             }}
+            onOpenPage={openReference}
+            resolvePage={(id) => getStudyPage(id, course)}
           />
         ) : (
           <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
@@ -211,6 +352,7 @@ export default function App() {
                   <p className="mt-2 text-sm text-[#A8A49C]">{mechanism.conditions}</p>
                   <p className="mt-2 text-sm leading-6 text-[#A8A49C]">{mechanism.solventNote}</p>
                   {mechanism.sharedNote ? <p className="mt-3 text-sm leading-6 text-[#60A5FA]">{mechanism.sharedNote}</p> : null}
+                  {mechanism.phDiscipline ? <p className="mt-3 text-sm leading-6 text-[#F59E0B]">{mechanism.phDiscipline}</p> : null}
                 </>
               )}
               {mechanism.variants ? (
@@ -410,7 +552,7 @@ export default function App() {
               />
             ) : (
               <NotesPanel
-                page={mechanismNotes[mechanismId]}
+                page={notes[mechanism.id] ?? notes[courseMechanisms[0].id]}
                 onOpenMechanism={chooseMechanism}
                 onOpenPage={openReference}
               />

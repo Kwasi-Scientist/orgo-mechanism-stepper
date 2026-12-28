@@ -2,12 +2,15 @@ export type Charge = '+' | '−' | 'δ+' | 'δ−'
 
 export type ArrowTone = 'source' | 'lg' | 'pi'
 
+export type CourseId = 'orgo1' | 'orgo2'
+
 export type RuleCategory =
   | 'Arrow Direction: Source → Sink'
   | 'Stereochemistry & Geometry'
   | 'Carbocation Stability & Rearrangements'
   | 'Octet Rule & Formal Charge'
   | 'Regioselectivity'
+  | 'pH Discipline & Proton Transfer'
 
 export interface Atom {
   id: string
@@ -109,15 +112,32 @@ export interface MechStep {
   practice: PracticeItem
 }
 
+export type MechanismFamily =
+  | 'SN2'
+  | 'SN1'
+  | 'E2'
+  | 'E1'
+  | 'EA'
+  | 'DA'
+  | 'EAS'
+  | 'Grignard'
+  | 'Acetal'
+  | 'Imine'
+  | 'Fischer'
+  | 'NAS'
+  | 'Aldol'
+  | 'Michael'
+
 export interface Mechanism {
   id: string
-  family: 'SN2' | 'SN1' | 'E2' | 'E1' | 'EA'
+  family: MechanismFamily
   title: string
   subtitle: string
   conditions: string
   rateLaw: string
   solventNote: string
   sharedNote?: string
+  phDiscipline?: string
   energy: EnergyPoint[]
   steps: MechStep[]
   variants?: {
@@ -133,13 +153,18 @@ export interface PredictorScenario {
   id: string
   title: string
   substrate: string
-  substrateClass: '1°' | '2°' | '3°' | 'methyl'
+  substrateClass: string
   nucleophile: string
   leavingGroup: string
   solvent: string
   heat?: boolean
-  answer: 'SN1' | 'SN2' | 'E1' | 'E2'
+  answer: string
   reasoning: string
   whyNot: string
   stepperId: string
+  choices?: string[]
+  factorLabels?: [string, string, string, string]
+  checklistTitle?: string
+  checklist?: string[]
+  checklistNote?: string
 }
