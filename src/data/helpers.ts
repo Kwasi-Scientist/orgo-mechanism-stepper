@@ -1,6 +1,8 @@
 import type {
   ArrowOption,
   ArrowTone,
+  Atom,
+  Bond,
   CurvedArrow,
   OctetCallout,
   PracticeItem,
@@ -40,4 +42,32 @@ export function practice(prompt: string, options: ArrowOption[]): PracticeItem {
 
 export function octet(atoms: OctetCallout['atoms'], note: string): OctetCallout {
   return { atoms, note }
+}
+
+export function ringAtoms(
+  prefix: string,
+  cx: number,
+  cy: number,
+  r: number,
+  labels: string[],
+  startAngle = -Math.PI / 2,
+): Atom[] {
+  const count = labels.length
+  return labels.map((el, i) => {
+    const angle = startAngle + (i * 2 * Math.PI) / count
+    return {
+      id: `${prefix}${i + 1}`,
+      x: Math.round(cx + r * Math.cos(angle)),
+      y: Math.round(cy + r * Math.sin(angle)),
+      el,
+    }
+  })
+}
+
+export function ringBonds(prefix: string, count: number, pattern: Array<1 | 2> = [2, 1]): Bond[] {
+  return Array.from({ length: count }, (_, i) => ({
+    a: `${prefix}${i + 1}`,
+    b: `${prefix}${((i + 1) % count) + 1}`,
+    order: pattern[i % pattern.length],
+  }))
 }

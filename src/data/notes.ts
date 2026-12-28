@@ -15,6 +15,7 @@ export interface RelatedLink {
   label: string
   mechanismId?: string
   pageId?: string
+  courseId?: 'orgo1' | 'orgo2'
 }
 
 export interface StudyPage {
